@@ -1,0 +1,452 @@
+
+{% macro selection_fields(state, signature) %}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="selection_signature" value="{{ signature }}">
+  <input type="hidden" name="ids" value="{{ state.ids }}">
+  <input type="hidden" name="combine" value="{{ state.combine }}">
+  {% for cond in state.conditions %}
+    <input type="hidden" name="field_{{ loop.index }}" value="{{ cond.field }}">
+    <input type="hidden" name="operator_{{ loop.index }}" value="{{ cond.operator }}">
+    <input type="hidden" name="value_{{ loop.index }}" value="{{ cond.value }}">
+  {% endfor %}
+{% endmacro %}
+
+<section class="patient-workspace" aria-labelledby="group-heading">
+  <h2 id="group-heading">Group Editing</h2>
+  <p class="section-description">
+    Select patients using ID numbers, attribute conditions, or both.
+    Review the matching records before making changes.
+  </p>
+
+  {% if group_error %}
+    <div class="alert alert-error" role="alert">{{ group_error }}</div>
+  {% endif %}
+
+  <form method="get"
+        action="{{ url_for('manage_patients') }}"
+        id="group-selector">
+
+    <input type="hidden" name="mode" value="group">
+    <input type="hidden" name="preview" value="1">
+
+    <div class="group-control">
+      <label for="group-ids">
+        <strong>PatientIDs (optional)</strong>
+      </label>
+
+      <input id="group-ids"
+             type="text"
+             name="ids"
+             value="{{ group_state.ids }}"
+             placeholder="4751, 4753, 4760-4765"
+             autocomplete="off">
+
+      <p class="group-hint">
+        Separate IDs with commas. Use a dash for an inclusive range.
+      </p>
+    </div>
+
+    <div class="group-control">
+      <h3>Attribute conditions (up to 5)</h3>
+
+      <p class="group-hint">
+        Choose columns from any of the four tables.
+        Binary values: 0 = No, 1 = Yes.
+        Gender: 0 = Male, 1 = Female.
+        Ethnicity: 0 = Caucasian, 1 = African American,
+        2 = Asian, 3 = Other.
+        All columns in this dataset are numeric.
+      </p>
+
+      {% for cond in group_state.conditions %}
+        <div class="group-filter-row"
+             id="group-condition-{{ loop.index }}"
+             {% if loop.index > 1 and not cond.field and not cond.value and cond.operator == '=' %}hidden{% endif %}>
+
+          <div>
+            <label for="filter-field-{{ loop.index }}">
+              Attribute {{ loop.index }}
+            </label>
+
+            <select name="field_{{ loop.index }}"
+                    id="filter-field-{{ loop.index }}">
+
+              <option value="">— Select attribute —</option>
+
+              {% for group in fields %}
+                <optgroup label="{{ group.title }}">
+                  {% for field in group.fields %}
+                    <option value="{{ field.name }}"
+                            {% if cond.field == field.name %}selected{% endif %}>
+                      {{ field.label }}
+                    </option>
+                  {% endfor %}
+                </optgroup>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div>
+            <label for="filter-operator-{{ loop.index }}">
+              Condition
+            </label>
+
+            <select name="operator_{{ loop.index }}"
+                    id="filter-operator-{{ loop.index }}"
+                    class="filter-operator">
+
+              {% for op in ['=', '!=', '<', '<=', '>', '>=', 'IS NULL', 'IS NOT NULL'] %}
+                <option value="{{ op }}"
+                        {% if cond.operator == op %}selected{% endif %}>
+                  {{ op }}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div>
+            <label for="filter-value-{{ loop.index }}">
+              Value
+            </label>
+
+            <input name="value_{{ loop.index }}"
+                   id="filter-value-{{ loop.index }}"
+                   type="text"
+                   value="{{ cond.value }}"
+                   placeholder="e.g. 1">
+          </div>
+
+          <button class="btn group-remove"
+                  type="button"
+                  data-row="{{ loop.index }}"
+                  {% if loop.index == 1 %}hidden{% endif %}>
+            Remove
+          </button>
+        </div>
+      {% endfor %}
+
+      <div class="group-buttons">
+        <button type="button"
+                class="btn"
+                id="group-add-condition">
+          + Add another condition
+        </button>
+      </div>
+
+      <label for="group-combine">
+        <strong>Match conditions</strong>
+      </label>
+
+      <select name="combine" id="group-combine">
+        <option value="all"
+                {% if group_state.combine == 'all' %}selected{% endif %}>
+          All conditions (AND)
+        </option>
+        <option value="any"
+                {% if group_state.combine == 'any' %}selected{% endif %}>
+          Any condition (OR)
+        </option>
+      </select>
+
+      <p class="group-hint">
+        If you provide PatientIDs and attribute conditions,
+        results must match both the ID list and the chosen conditions.
+      </p>
+    </div>
+
+    <button type="submit" class="btn btn-primary">
+      Preview selected patients
+    </button>
+  </form>
+</section>
+
+{% if group_previewed %}
+  <section class="panel group-results"
+           aria-labelledby="group-results-heading">
+
+    <h2 id="group-results-heading">
+      Selected patients: {{ group_total }}
+    </h2>
+
+    {% if group_total == 0 %}
+      <p>
+        No patients match these conditions.
+        Change the filters and preview again.
+      </p>
+    {% else %}
+
+      <p class="group-hint">
+        Page {{ group_current_page }} of {{ group_pages }};
+        showing
+        {{ (group_current_page - 1) * group_preview_limit + 1 }}–{{ (group_current_page - 1) * group_preview_limit + group_rows|length }}
+        of {{ group_total }} matching patients, ordered by PatientID.
+
+        Batch actions affect
+        <strong>all {{ group_total }}</strong>
+        patients, not just the current page.
+      </p>
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              {% for name in group_column_names %}
+                <th scope="col">{{ name }}</th>
+              {% endfor %}
+            </tr>
+          </thead>
+
+          <tbody>
+            {% for row in group_rows %}
+              <tr>
+                {% for name in group_column_names %}
+                  <td>
+                    {{ row[name] if row[name] is not none else '—' }}
+                  </td>
+                {% endfor %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% if group_pages > 1 %}
+        <form method="get"
+              action="{{ url_for('manage_patients') }}"
+              class="group-pagination">
+
+          <input type="hidden" name="mode" value="group">
+          <input type="hidden" name="preview" value="1">
+          <input type="hidden" name="ids" value="{{ group_state.ids }}">
+          <input type="hidden" name="combine" value="{{ group_state.combine }}">
+
+          {% for cond in group_state.conditions %}
+            <input type="hidden"
+                   name="field_{{ loop.index }}"
+                   value="{{ cond.field }}">
+            <input type="hidden"
+                   name="operator_{{ loop.index }}"
+                   value="{{ cond.operator }}">
+            <input type="hidden"
+                   name="value_{{ loop.index }}"
+                   value="{{ cond.value }}">
+          {% endfor %}
+
+          <button class="btn"
+                  type="submit"
+                  name="page"
+                  value="{{ group_current_page - 1 }}"
+                  {% if group_current_page == 1 %}disabled{% endif %}>
+            Previous
+          </button>
+
+          <span>
+            Page {{ group_current_page }} of {{ group_pages }}
+          </span>
+
+          <button class="btn"
+                  type="submit"
+                  name="page"
+                  value="{{ group_current_page + 1 }}"
+                  {% if group_current_page == group_pages %}disabled{% endif %}>
+            Next
+          </button>
+        </form>
+      {% endif %}
+    {% endif %}
+  </section>
+
+  {% if group_total > 0 %}
+    <section class="group-actions" aria-label="Batch actions">
+
+      <div class="group-action-panel">
+        <h3>Update one attribute</h3>
+
+        <p class="group-hint">
+          Apply the same value to all {{ group_total }}
+          selected patients. PatientID cannot be edited.
+        </p>
+
+        <form method="post"
+              action="{{ url_for('group_update') }}"
+              class="group-batch-action"
+              onsubmit="return confirm('Update the selected attribute for {{ group_total }} patients? This cannot be undone.');">
+
+          {{ selection_fields(group_state, group_signature) }}
+
+          <div class="group-control">
+            <label for="group-update-field">
+              Attribute to update
+            </label>
+
+            <select id="group-update-field"
+                    name="update_field"
+                    required>
+
+              <option value="">
+                — Select editable attribute —
+              </option>
+
+              {% for group_title, field_list in group_update_fields %}
+                <optgroup label="{{ group_title }}">
+                  {% for field in field_list %}
+                    <option value="{{ field.name }}">
+                      {{ field.label }}
+                    </option>
+                  {% endfor %}
+                </optgroup>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="group-control">
+            <label for="group-value-mode">
+              Update mode
+            </label>
+
+            <select id="group-value-mode" name="value_mode">
+              <option value="value">
+                Set to this value
+              </option>
+              <option value="null">
+                Set to unknown (NULL), optional tables only
+              </option>
+            </select>
+          </div>
+
+          <div class="group-control">
+            <label for="group-new-value">
+              New value
+            </label>
+
+            <input type="text"
+                   id="group-new-value"
+                   name="new_value"
+                   placeholder="e.g. 1"
+                   required>
+
+            <p class="group-hint">
+              The same range and coded-value checks
+              as Individual editing apply.
+            </p>
+          </div>
+
+          <button class="btn btn-primary group-submit-action"
+                  type="submit">
+            Update {{ group_total }} patients
+          </button>
+        </form>
+      </div>
+
+      <div class="group-action-panel danger-zone">
+        <h3>Delete selected patients</h3>
+
+        <p>
+          This permanently deletes all {{ group_total }}
+          selected patients and their records in Medical History, Lifestyle, and Clinical Assessment.
+        </p>
+
+        <form method="post"
+              action="{{ url_for('group_delete') }}"
+              class="group-batch-action"
+              onsubmit="return confirm('Permanently DELETE {{ group_total }} patients from ALL FOUR TABLES? This cannot be undone.');">
+
+          {{ selection_fields(group_state, group_signature) }}
+
+          <button class="btn btn-danger group-submit-action"
+                  type="submit">
+            Delete {{ group_total }} patients
+          </button>
+        </form>
+      </div>
+    </section>
+  {% endif %}
+{% endif %}
+
+<script>
+(function () {
+  const selector = document.getElementById('group-selector');
+  const addButton = document.getElementById('group-add-condition');
+  const maxRows = 5;
+
+  function row(number) {
+    return document.getElementById('group-condition-' + number);
+  }
+
+  function syncOperator(number) {
+    const operator = document.getElementById('filter-operator-' + number);
+    const value = document.getElementById('filter-value-' + number);
+    const isNull = operator.value === 'IS NULL' ||
+                   operator.value === 'IS NOT NULL';
+
+    value.disabled = isNull;
+    if (isNull) value.value = '';
+  }
+
+  function syncAddButton() {
+    addButton.disabled = !Array.from(
+      { length: maxRows },
+      (_, i) => row(i + 1)
+    ).some((element) => element.hidden);
+  }
+
+  function invalidatePreview() {
+    document.querySelectorAll('.group-submit-action')
+      .forEach(button => button.disabled = true);
+  }
+
+  addButton.addEventListener('click', function () {
+    for (let n = 2; n <= maxRows; n++) {
+      if (row(n).hidden) {
+        row(n).hidden = false;
+        break;
+      }
+    }
+
+    syncAddButton();
+    invalidatePreview();
+  });
+
+  document.querySelectorAll('.group-remove').forEach(function (button) {
+    button.addEventListener('click', function () {
+      const number = Number(button.dataset.row);
+
+      row(number).hidden = true;
+
+      document.getElementById('filter-field-' + number).value = '';
+      document.getElementById('filter-operator-' + number).value = '=';
+      document.getElementById('filter-value-' + number).value = '';
+
+      syncOperator(number);
+      syncAddButton();
+      invalidatePreview();
+    });
+  });
+
+  for (let n = 1; n <= maxRows; n++) {
+    document.getElementById('filter-operator-' + n)
+      .addEventListener('change', () => syncOperator(n));
+
+    syncOperator(n);
+  }
+
+  syncAddButton();
+
+  selector.addEventListener('input', invalidatePreview);
+  selector.addEventListener('change', invalidatePreview);
+
+  const valueMode = document.getElementById('group-value-mode');
+
+  if (valueMode) {
+    const newValue = document.getElementById('group-new-value');
+
+    function syncValueMode() {
+      newValue.disabled = valueMode.value === 'null';
+      newValue.required = valueMode.value !== 'null';
+    }
+
+    valueMode.addEventListener('change', syncValueMode);
+    syncValueMode();
+  }
+})();
+</script>

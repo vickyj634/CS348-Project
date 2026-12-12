@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Home · Alzheimer's Patient Database{% endblock %}
+{% block content %}
+
+<section class="page-intro">
+  <h1>Alzheimer's Disease Database Overview</h1>
+  <p class="intro-description">Click a table below to preview its last 10 records.</p>
+</section>
+
+<section class="overview-grid" aria-label="Database tables">
+  {% for table in overview %}
+    <a class="metric-card {{ 'is-active' if table.name == selected_table else '' }}"
+       href="{{ url_for('home', table=table.name) }}"
+       {% if table.name == selected_table %}aria-current="true"{% endif %}
+       aria-label="Preview the {{ table.title }} table">
+      <h2 class="metric-name">{{ table.title }}</h2>
+      <div class="metric-count">
+        <span class="metric-number">{{ "{:,}".format(table.count) }}</span>
+        <span class="metric-unit">records</span>
+      </div>
+      <p class="metric-description">{{ table.description }}</p>
+      <span class="metric-action">View last 10 records</span>
+    </a>
+  {% endfor %}
+</section>
+
+<section class="panel" aria-labelledby="table-preview-title">
+  <div class="panel-header">
+    <div>
+      <h2 id="table-preview-title">{{ selected_title }} Preview</h2>
+      <p>Last 10 records · Up to 10 columns from the {{ selected_title }} table</p>
+    </div>
+    {% if selected_table == 'Patients' %}
+      <a class="view-link" href="{{ url_for('manage_patients') }}">Manage Patients</a>
+    {% endif %}
+  </div>
+
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+            {% for column in columns %}
+            <th scope="col"
+                class="{{ 'primary-key' if column == 'PatientID' else '' }}">
+                {{ column }}
+            </th>
+            {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for record in records %}
+          <tr>
+            {% for column in columns %}
+              <td>
+                {% if record[column] is none %}
+                  <span class="muted">—</span>
+                {% elif column == 'BMI' %}
+                  {{ '%.2f'|format(record[column]) }}
+                {% else %}
+                  {{ record[column] }}
+                {% endif %}
+              </td>
+            {% endfor %}
+          </tr>
+        {% else %}
+          <tr><td class="empty-state" colspan="{{ columns|length if columns else 1 }}">No records found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="panel-footer">
+    <span>Showing {{ records|length }} from {{ "{:,}".format(selected_count) }} records</span>
+    <span>Source: SQLite</span>
+  </div>
+</section>
+
+
+<!-- Collapsible Data Dictionary -->
+<details class="data-dictionary">
+    <summary>Data Dictionary</summary>
+
+    <div class="dictionary-content">
+        <p>
+            Reference guide for tables and coded values in the database.
+        </p>
+
+        <h3>Database Structure</h3>
+
+        <p>
+            The Alzheimer's Disease database consists of four related tables:
+            Patients, MedicalHistory, Lifestyle, and ClinicalAssessment.
+        </p>
+
+        <p>
+            Patients is the main table, containing demographic information for each patient.
+            The other three tables store medical, lifestyle, and clinical information.
+        </p>
+
+        <p>
+            PatientID is a primary key and superkey that identifies each unique patient in the Patients table. 
+            PatientID is also the foreign key in each supporting table to prevent duplicate
+            records for the same patient in that table and to connect supporting records to existing patients.
+        </p>
+
+        <p>
+            Each patient can have zero or one record in MedicalHistory, Lifestyle, and ClinicalAssessment.
+            Each supporting record belongs to exactly one patient.
+            The database supports BCNF (Boyce-Codd Normal Form) under the assumption that PatientID is the only minimal determinant 
+            of nontrivial functional dependencies in each relation. No further decomposition is necessary. 
+        </p>
+
+        <h3>Coded Values</h3>
+
+        <h4>Gender</h4>
+        <p>0 = Male</p>
+        <p>1 = Female</p>
+
+        <h4>Ethnicity</h4>
+        <p>0 = Caucasian</p>
+        <p>1 = African American</p>
+        <p>2 = Asian</p>
+        <p>3 = Other</p>
+
+        <h4>Binary Indicators: 0 = No, 1 = Yes</h4>
+    </div>
+</details>
+
+
+{% endblock %}

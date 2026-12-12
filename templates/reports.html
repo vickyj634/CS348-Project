@@ -1,0 +1,598 @@
+{% extends "base.html" %}
+{% block title %}Reports · Alzheimer's Patient Database{% endblock %}
+{% block content %}
+
+<section class="page-intro">
+  <p class="eyebrow">DATABASE ANALYTICS</p>
+  <h1>Patient Reports</h1>
+  <p class="intro-description">
+    Explore sample patient records across all four tables.
+    Reports are read-only and recalculate from the latest
+    saved database records.
+  </p>
+</section>
+
+<section class="panel" aria-labelledby="report-filters-title">
+  <h2 id="report-filters-title">1. Filter Patients</h2>
+
+  <p class="section-description">
+    Use the same attribute filtering system as Group Editing.
+    Leave all filters blank to report on every patient.
+  </p>
+
+  {% if error %}
+    <div class="alert alert-error" role="alert">
+      {{ error }}
+    </div>
+  {% endif %}
+
+  <form method="get"
+        action="{{ url_for('reports') }}"
+        id="report-form">
+
+    <div class="group-control">
+      <label for="report-ids">
+        <strong>Patient IDs (optional)</strong>
+      </label>
+
+      <input
+        id="report-ids"
+        name="ids"
+        value="{{ state.ids }}"
+        placeholder="4751, 4753, 4760-4765">
+    </div>
+
+    <h3>Attribute Conditions (up to 5)</h3>
+
+    {% for cond in state.conditions %}
+    <div class="group-filter-row"
+         id="report-condition-{{ loop.index }}"
+         {% if loop.index > 1 and not cond.field and not cond.value and cond.operator == '=' %}
+           hidden
+         {% endif %}>
+
+      <div>
+        <label for="report-field-{{ loop.index }}">
+          Attribute {{ loop.index }}
+        </label>
+
+        <select id="report-field-{{ loop.index }}"
+                name="field_{{ loop.index }}">
+
+          <option value="">— Select attribute —</option>
+
+          {% for group in fields %}
+          <optgroup label="{{ group.title }}">
+            {% for field in group.fields %}
+            <option value="{{ field.name }}"
+                    {% if cond.field == field.name %}selected{% endif %}>
+              {{ field.label }}
+            </option>
+            {% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div>
+        <label for="report-op-{{ loop.index }}">
+          Comparison
+        </label>
+
+        <select id="report-op-{{ loop.index }}"
+                name="operator_{{ loop.index }}">
+
+          {% for op in ['=', '!=', '<', '<=', '>', '>=', 'IS NULL', 'IS NOT NULL'] %}
+          <option value="{{ op }}"
+                  {% if cond.operator == op %}selected{% endif %}>
+            {{ op }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div>
+        <label for="report-value-{{ loop.index }}">
+          Value
+        </label>
+
+        <input
+          id="report-value-{{ loop.index }}"
+          name="value_{{ loop.index }}"
+          value="{{ cond.value }}"
+          placeholder="e.g. 1">
+      </div>
+
+      <button type="button"
+              class="btn report-remove"
+              data-row="{{ loop.index }}"
+              {% if loop.index == 1 %}hidden{% endif %}>
+        Remove
+      </button>
+    </div>
+    {% endfor %}
+
+    <div class="group-buttons">
+      <button type="button"
+              class="btn"
+              id="report-add-condition">
+        + Add another condition
+      </button>
+    </div>
+
+
+    <div class="report-options">
+
+      <div class="group-control">
+        <label for="report-combine">
+          <strong>Match conditions</strong>
+        </label>
+
+        <select id="report-combine" name="combine">
+          <option value="all"
+                  {% if state.combine == 'all' %}selected{% endif %}>
+            All conditions (AND)
+          </option>
+
+          <option value="any"
+                  {% if state.combine == 'any' %}selected{% endif %}>
+            Any condition (OR)
+          </option>
+        </select>
+      </div>
+
+      <div class="group-control">
+        <label for="report-group">
+          <strong>Compare groups by</strong>
+        </label>
+
+        <select id="report-group" name="group">
+          {% for key, definition in report_groups.items() %}
+          <option value="{{ key }}"
+                  {% if settings.group == key %}selected{% endif %}>
+            {{ definition[0] }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="group-control">
+        <label for="report-metric">
+          <strong>Chart statistic</strong>
+        </label>
+
+        <select id="report-metric" name="metric">
+          {% for key, definition in report_metrics.items() %}
+          <option value="{{ key }}"
+                  {% if settings.metric == key %}selected{% endif %}>
+            {{ definition[0] }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+    </div>
+
+
+    <details class="optional-section" open>
+      <summary>Patient table columns</summary>
+
+      <div class="report-columns">
+        {% for group in fields %}
+          {% for field in group.fields %}
+          <label>
+            <input
+              type="checkbox"
+              name="columns"
+              value="{{ field.name }}"
+              {% if field.name in settings.columns %}checked{% endif %}
+              {% if field.name == 'PatientID' %}disabled{% endif %}>
+            {{ field.label }}
+          </label>
+          {% endfor %}
+        {% endfor %}
+      </div>
+
+      <p class="group-hint">
+        Patient ID is always included.
+        Select additional fields to customize your report.
+        The display limit below controls how many selected
+        columns are visible.
+      </p>
+    </details>
+
+    <div class="group-buttons">
+      <button class="btn btn-primary" type="submit">
+        Generate Report
+      </button>
+
+      <a href="{{ url_for('reports') }}"
+         class="btn report-link">
+        Reset all
+      </a>
+    </div>
+
+  </form>
+</section>
+
+
+{% if data %}
+
+<section class="report-section"
+         aria-labelledby="report-kpi-heading">
+
+  <h2 id="report-kpi-heading">
+    2. Population Overview
+  </h2>
+
+  <div class="report-kpis">
+
+    <div class="metric-card">
+      <span class="metric-name">Matching Patients</span>
+      <strong class="metric-number">
+        {{ '{:,}'.format(data.total) }}
+      </strong>
+    </div>
+
+    <div class="metric-card">
+      <span class="metric-name">Diagnosed Patients</span>
+      <strong class="metric-number">
+        {{ '{:,}'.format(data.kpis.diagnosed or 0) }}
+      </strong>
+    </div>
+
+    <div class="metric-card">
+      <span class="metric-name">Diagnosis Rate*</span>
+      <strong class="metric-number">
+        {{ '%.1f%%'|format(data.diagnosis_rate) if data.diagnosis_rate is not none else '—' }}
+      </strong>
+    </div>
+
+    <div class="metric-card">
+      <span class="metric-name">Average MMSE</span>
+      <strong class="metric-number">
+        {{ '%.2f'|format(data.kpis.avg_mmse) if data.kpis.avg_mmse is not none else '—' }}
+      </strong>
+    </div>
+
+  </div>
+
+  <p class="group-hint">
+    * Among {{ data.kpis.assessed }} patients with a recorded
+    diagnosis. Missing diagnosis values are excluded from
+    this percentage. MMSE averages exclude missing scores.
+  </p>
+</section>
+
+
+<section class="report-section"
+         aria-labelledby="report-chart-heading">
+
+  <h2 id="report-chart-heading">
+    3. Visual Analysis
+  </h2>
+
+  <div class="report-chart-grid">
+
+    
+    <div class="panel">
+      <h3>Diagnosis Distribution</h3>
+
+      <div
+        class="report-stack"
+        role="img"
+        aria-label="{{ data.diagnosis.yes_count or 0 }} diagnosed; {{ data.diagnosis.no_count or 0 }} not diagnosed; {{ data.diagnosis.unknown_count or 0 }} unknown">
+
+        {% if data.total %}
+          <div
+            class="report-stack-yes"
+            style="width:{{ 100 * (data.diagnosis.yes_count or 0) / data.total }}%">
+          </div>
+
+          <div
+            class="report-stack-no"
+            style="width:{{ 100 * (data.diagnosis.no_count or 0) / data.total }}%">
+          </div>
+
+          <div
+            class="report-stack-missing"
+            style="width:{{ 100 * (data.diagnosis.unknown_count or 0) / data.total }}%">
+          </div>
+        {% endif %}
+      </div>
+
+      <p>
+        <span class="report-key yes"></span>
+        Diagnosed: {{ data.diagnosis.yes_count or 0 }}
+      </p>
+
+      <p>
+        <span class="report-key no"></span>
+        Not diagnosed: {{ data.diagnosis.no_count or 0 }}
+      </p>
+
+      <p>
+        <span class="report-key missing"></span>
+        Unknown: {{ data.diagnosis.unknown_count or 0 }}
+      </p>
+    </div>
+
+    <div class="panel">
+      <h3>
+        {{ data.metric_title }} by {{ data.group_title }}
+      </h3>
+
+      {% for item in data.chart %}
+      <div class="report-bar-row">
+
+        <div class="report-bar-header">
+          <span>{{ item.label }}</span>
+
+          <strong>
+            {% if item.result is none %}
+              —
+            {% elif settings.metric == 'count' %}
+              {{ item.result }}
+            {% else %}
+              {{ '%.1f'|format(item.result) }}{{ data.unit }}
+            {% endif %}
+          </strong>
+        </div>
+
+        <div class="report-bar-track">
+          <div
+            class="report-bar-fill"
+            style="width: {{ item.width }}%">
+          </div>
+        </div>
+
+        <small class="muted">
+          {{ item.population }} patients in group
+        </small>
+      </div>
+
+      {% else %}
+        <p>No matching data to chart.</p>
+      {% endfor %}
+
+      <p class="group-hint">
+        Bars are scaled relative to the largest displayed
+        result. Averages exclude missing values;
+        diagnosis rate uses only known diagnoses.
+      </p>
+    </div>
+
+  </div>
+</section>
+
+
+<section class="panel report-section"
+         aria-labelledby="report-records-heading">
+
+  <div class="panel-header">
+    <div>
+      <h2 id="report-records-heading">
+        4. Filtered Patient Records
+      </h2>
+
+      <p class="section-description">
+        {{ '{:,}'.format(data.total) }} matching patients
+        · Page {{ data.page }} of {{ data.page_count }}
+      </p>
+    </div>
+  </div>
+
+  <form method="get"
+        action="{{ url_for('reports') }}"
+        class="report-table-controls"
+        aria-label="Patient table display settings">
+
+    {% for key, values in pagination_args.items() %}
+      {% if key not in ['sort_by', 'sort_dir', 'column_limit', 'page_size'] %}
+        {% for value in values %}
+          <input type="hidden"
+                 name="{{ key }}"
+                 value="{{ value }}">
+        {% endfor %}
+      {% endif %}
+    {% endfor %}
+
+    <div class="form-field">
+      <label for="report-sort-by">Order by</label>
+
+      <select id="report-sort-by" name="sort_by">
+        {% for group in fields %}
+          <optgroup label="{{ group.title }}">
+            {% for field in group.fields %}
+              <option
+                value="{{ field.name }}"
+                {% if settings.sort_by == field.name %}selected{% endif %}>
+                {{ field.label }}
+              </option>
+            {% endfor %}
+          </optgroup>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="form-field">
+      <label for="report-sort-dir">Direction</label>
+
+      <select id="report-sort-dir" name="sort_dir">
+        <option value="asc"
+                {% if settings.sort_dir == 'asc' %}selected{% endif %}>
+          Ascending
+        </option>
+
+        <option value="desc"
+                {% if settings.sort_dir == 'desc' %}selected{% endif %}>
+          Descending
+        </option>
+      </select>
+    </div>
+
+    <div class="form-field">
+      <label for="report-page-size">
+        Rows per page
+      </label>
+
+      <select id="report-page-size"
+              name="page_size">
+
+        {% for n in report_page_sizes %}
+          <option
+            value="{{ n }}"
+            {% if settings.page_size == n %}selected{% endif %}>
+            {{ n }}
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <button class="btn btn-primary" type="submit">
+      Apply
+    </button>
+  </form>
+
+  <p class="group-hint">
+    Showing {{ settings.display_columns|length }} selected columns,
+    sorted by {{ settings.sort_by }}
+    ({{ settings.sort_dir }}).
+    These settings affect only the patient table,
+    not the KPIs or charts.
+  </p>
+
+  <div class="table-scroll report-table-scroll">
+    <table>
+
+      <thead>
+        <tr>
+          {% for col in settings.display_columns %}
+            <th scope="col">{{ col }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+
+      <tbody>
+        {% for row in data.rows %}
+          <tr>
+            {% for col in settings.display_columns %}
+              <td>
+                {{ row[col] if row[col] is not none else '—' }}
+              </td>
+            {% endfor %}
+          </tr>
+
+        {% else %}
+          <tr>
+            <td colspan="{{ settings.display_columns|length }}">
+              No matching patients.
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+
+    </table>
+  </div>
+
+  {% if data.page_count > 1 %}
+    <div class="group-pagination">
+
+      {% if data.page > 1 %}
+        <a class="btn report-link"
+           href="{{ url_for('reports', page=data.page - 1, **pagination_args) }}">
+          Previous
+        </a>
+      {% endif %}
+
+      <span>
+        Page {{ data.page }} of {{ data.page_count }}
+      </span>
+
+      {% if data.page < data.page_count %}
+        <a class="btn report-link"
+           href="{{ url_for('reports', page=data.page + 1, **pagination_args) }}">
+          Next
+        </a>
+      {% endif %}
+
+    </div>
+  {% endif %}
+</section>
+
+{% endif %}
+
+
+<script>
+(function () {
+  const count = 5;
+
+  const row = n =>
+    document.getElementById('report-condition-' + n);
+
+  const add =
+    document.getElementById('report-add-condition');
+
+  function sync(n) {
+    const op =
+      document.getElementById('report-op-' + n);
+
+    const value =
+      document.getElementById('report-value-' + n);
+
+    const isNull =
+      op.value === 'IS NULL' ||
+      op.value === 'IS NOT NULL';
+
+    value.disabled = isNull;
+
+    if (isNull) {
+      value.value = '';
+    }
+  }
+
+  function syncAdd() {
+    add.disabled = ![2, 3, 4, 5].some(
+      n => row(n).hidden
+    );
+  }
+
+  add.addEventListener('click', () => {
+    for (let n = 2; n <= count; n++) {
+      if (row(n).hidden) {
+        row(n).hidden = false;
+        break;
+      }
+    }
+
+    syncAdd();
+  });
+
+  document.querySelectorAll('.report-remove').forEach(
+    btn => btn.addEventListener('click', () => {
+      const n = Number(btn.dataset.row);
+
+      row(n).hidden = true;
+
+      document.getElementById('report-field-' + n).value = '';
+      document.getElementById('report-op-' + n).value = '=';
+      document.getElementById('report-value-' + n).value = '';
+
+      sync(n);
+      syncAdd();
+    })
+  );
+
+  for (let n = 1; n <= count; n++) {
+    document
+      .getElementById('report-op-' + n)
+      .addEventListener('change', () => sync(n));
+
+    sync(n);
+  }
+
+  syncAdd();
+})();
+</script>
+
+{% endblock %}

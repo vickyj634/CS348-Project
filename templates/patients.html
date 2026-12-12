@@ -1,0 +1,337 @@
+{% extends "base.html" %}
+{% block title %}Manage Patients · Alzheimer's Patient Database{% endblock %}
+
+{% macro input_field(field, values, errors, is_required=False, lock_id=False) %}
+  {% set name = field.name %}
+  {% set current = values.get(name, '') %}
+  <div class="form-field">
+    <label for="field-{{ name }}">
+      {{ field.label }}
+      {% if is_required %}
+        <span class="required-mark" aria-label="required">*</span>
+      {% endif %}
+    </label>
+
+    {% if field.kind == 'choice' %}
+      <select id="field-{{ name }}"
+              name="{{ name }}"
+              {% if is_required %}required{% endif %}
+              {% if name in errors %}aria-invalid="true" aria-describedby="error-{{ name }}"{% endif %}>
+
+        <option value="">
+          — {{ 'Select' if is_required else 'Unknown / Not provided' }} —
+        </option>
+
+        {% for option, label in field.choices %}
+          <option value="{{ option }}"
+                  {% if current|string == option %}selected{% endif %}>
+            {{ label }}
+          </option>
+        {% endfor %}
+      </select>
+
+    {% else %}
+      <input type="number"
+             id="field-{{ name }}"
+             name="{{ name }}"
+             value="{{ current }}"
+             {% if field.kind == 'int' %}step="1"{% else %}step="any"{% endif %}
+             min="{{ field.min }}"
+             max="{{ field.max }}"
+             {% if is_required %}required{% endif %}
+             {% if lock_id %}readonly{% endif %}
+             {% if name in errors %}aria-invalid="true" aria-describedby="error-{{ name }}"{% endif %}>
+    {% endif %}
+
+    {% if name in errors %}
+      <p class="field-error"
+         id="error-{{ name }}"
+         role="alert">
+        {{ errors[name] }}
+      </p>
+    {% endif %}
+  </div>
+{% endmacro %}
+
+{% block content %}
+
+<section class="page-intro">
+  <p class="eyebrow">PATIENT RECORD MANAGEMENT</p>
+  <h1>Manage Patients</h1>
+
+  <p class="intro-description">
+    Add, update, or remove patient records.
+    Changes are saved directly to the SQLite database.
+  </p>
+</section>
+
+<nav class="mode-tabs" aria-label="Patient management mode">
+
+  <a class="mode-tab {{ 'active' if mode == 'individual' else '' }}"
+     href="{{ url_for('manage_patients', mode='individual') }}"
+     {% if mode == 'individual' %}aria-current="page"{% endif %}>
+    Individual
+  </a>
+
+  <a class="mode-tab {{ 'active' if mode == 'group' else '' }}"
+     href="{{ url_for('manage_patients', mode='group') }}"
+     {% if mode == 'group' %}aria-current="page"{% endif %}>
+    Group
+  </a>
+
+</nav>
+
+{% with notices = get_flashed_messages(with_categories=true) %}
+  {% if notices %}
+    {% for category, message in notices %}
+      <div class="alert alert-{{ category }}" role="status">
+        {{ message }}
+      </div>
+    {% endfor %}
+  {% endif %}
+{% endwith %}
+
+{% if mode == 'individual' %}
+
+  <div class="patient-workspace">
+
+    <nav class="action-tabs" aria-label="Individual patient action">
+
+      <a class="action-tab {{ 'selected' if action == 'add' else '' }}"
+         href="{{ url_for('manage_patients', mode='individual', action='add') }}"
+         {% if action == 'add' %}aria-current="page"{% endif %}>
+        + Add Patient
+      </a>
+
+      <a class="action-tab {{ 'selected' if action == 'edit' else '' }}"
+         href="{{ url_for('manage_patients', mode='individual', action='edit') }}"
+         {% if action == 'edit' %}aria-current="page"{% endif %}>
+        Find / Edit / Delete
+      </a>
+    </nav>
+
+    {% if action == 'edit' %}
+      <section class="patient-search"
+               aria-labelledby="patient-search-title">
+
+        <h2 id="patient-search-title">Find a patient</h2>
+
+        <p class="section-description">
+          Enter the exact PatientID to load the patient's
+          information from all four tables.
+        </p>
+
+        <form action="{{ url_for('manage_patients') }}"
+              method="get"
+              class="search-row">
+
+          <input type="hidden" name="mode" value="individual">
+          <input type="hidden" name="action" value="edit">
+
+          <label for="search-patient-id" class="sr-only">
+            PatientID to search
+          </label>
+
+          <input id="search-patient-id"
+                 name="patient_id"
+                 type="number"
+                 min="1"
+                 step="1"
+                 placeholder="e.g. 4751"
+                 value="{{ values.PatientID if found else request.args.get('patient_id', '') }}"
+                 required>
+
+          <button class="btn btn-primary" type="submit">
+            Search Patient
+          </button>
+        </form>
+
+        {% if search_error %}
+          <div class="alert alert-error" role="alert">
+            {{ search_error }}
+          </div>
+        {% endif %}
+      </section>
+    {% endif %}
+
+    {% if action == 'add' or found %}
+      <section class="patient-form-area"
+               aria-labelledby="patient-form-title">
+
+        <div class="form-heading">
+          <div>
+            <h2 id="patient-form-title">
+              {{ 'Add New Patient' if action == 'add' else 'Edit Patient #' ~ values.PatientID }}
+            </h2>
+
+            <p class="section-description">
+              {% if action == 'add' %}
+                Enter the required patient details, then
+                optionally expand the other sections.
+              {% else %}
+                Review and update this patient's information.
+                PatientID cannot be changed.
+              {% endif %}
+            </p>
+          </div>
+
+          {% if action == 'edit' %}
+            <span class="record-label">
+              Patient #{{ values.PatientID }} / Version {{ values.Version }}
+            </span>
+          {% endif %}
+        </div>
+
+        {% if errors %}
+          <div class="alert alert-error" role="alert">
+            <strong>
+              Could not {{ 'add' if action == 'add' else 'update' }} the patient.
+            </strong>
+
+            Please review the highlighted fields below.
+            No changes were saved.
+          </div>
+        {% endif %}
+
+        <form method="post"
+              action="{{ url_for('add_patient') if action == 'add' else url_for('edit_patient', patient_id=values.PatientID|int) }}"
+              id="patient-details-form">
+
+          <input type="hidden"
+                 name="csrf_token"
+                 value="{{ csrf_token() }}">
+
+          {% if action == 'edit' %}
+            <input type="hidden"
+                  name="Version"
+                  value="{{ values.Version }}">
+          {% endif %}
+          {% for group in fields %}
+
+            {% if group.required %}
+              <section class="form-section"
+                       aria-labelledby="section-{{ group.table }}">
+
+                <div class="section-title-row">
+                  <div>
+                    <h3 id="section-{{ group.table }}">
+                      {{ group.title }}
+                      <span class="required-tag">Required</span>
+                    </h3>
+
+                    <p class="section-description">
+                      {{ group.description }}
+                    </p>
+                  </div>
+                </div>
+
+                <div class="form-grid">
+                  {% for field in group.fields %}
+                    {{ input_field(field, values, errors, True, action == 'edit' and field.name == 'PatientID') }}
+                  {% endfor %}
+                </div>
+              </section>
+
+            {% else %}
+              {% set state = namespace(has_error=false) %}
+
+              {% for field in group.fields %}
+                {% if field.name in errors %}
+                  {% set state.has_error = true %}
+                {% endif %}
+              {% endfor %}
+
+              <details class="optional-section"
+                       {% if action == 'edit' or state.has_error %}open{% endif %}>
+
+                <summary>
+                  <span>
+                    {{ group.title }}
+                    <span class="optional-tag">Optional</span>
+                  </span>
+
+                  <span class="expand-hint">
+                    Expand / Collapse
+                  </span>
+                </summary>
+
+                <div class="optional-content">
+                  <p class="section-description">
+                    {{ group.description }}
+                  </p>
+
+                  <div class="form-grid">
+                    {% for field in group.fields %}
+                      {{ input_field(field, values, errors) }}
+                    {% endfor %}
+                  </div>
+                </div>
+              </details>
+            {% endif %}
+          {% endfor %}
+
+          <div class="form-actions">
+            <p class="section-description">
+              * Required fields. Leaving optional fields
+              empty saves them as unknown.
+            </p>
+
+            <button type="submit" class="btn btn-primary">
+              {{ 'Add Patient' if action == 'add' else 'Save Changes' }}
+            </button>
+          </div>
+        </form>
+
+        {% if action == 'edit' %}
+          <section class="danger-zone"
+                   aria-labelledby="delete-heading">
+
+            <div>
+              <h3 id="delete-heading">
+                Delete patient record
+              </h3>
+
+              <p class="section-description">
+                Permanently deletes this patient and their
+                Medical History, Lifestyle, and Clinical
+                Assessment records.
+              </p>
+            </div>
+
+            <form method="post"
+                  action="{{ url_for('delete_patient', patient_id=values.PatientID|int) }}"
+                  onsubmit="return confirm('Delete Patient #{{ values.PatientID }} and ALL related records from the four tables? This cannot be undone.');">
+
+              <input type="hidden"
+                     name="csrf_token"
+                     value="{{ csrf_token() }}">
+                     
+              <input type="hidden"
+                     name="Version"
+                     value="{{ values.Version }}">
+
+              <button type="submit" class="btn btn-danger">
+                Delete Patient #{{ values.PatientID }}
+              </button>
+            </form>
+          </section>
+        {% endif %}
+      </section>
+
+    {% elif not search_error %}
+      <div class="empty-patient-state">
+        <h3>No patient selected</h3>
+        <p>
+          Search for a PatientID above to edit or
+          delete the patient's records.
+        </p>
+      </div>
+    {% endif %}
+  </div>
+
+{% elif mode == 'group' %}
+
+  {% include 'group.html' %}
+
+{% endif %}
+{% endblock %}
